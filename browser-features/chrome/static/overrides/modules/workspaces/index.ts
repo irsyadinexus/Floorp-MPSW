@@ -7,6 +7,7 @@ import { readNewTabClipboard } from "./clipboard.ts";
 import Workspaces from "#features-chrome/common/workspaces";
 import { chooseNewTabContainer } from "#features-chrome/common/workspaces/workspace-container-ui.ts";
 import { WORKSPACE_ENABLED_PREF_NAME } from "#features-chrome/common/workspaces/utils/workspaces-static-names.ts";
+import { profileForTab } from "#features-chrome/common/profiles/bridge.ts";
 import {
   resolveWorkspaceOpenLinkUserContext,
   shouldBlockWorkspaceOpenLink,
@@ -94,10 +95,17 @@ export const overrides = [
         return originalOpenTrustedLinkIn.call(this, url, where, options);
       }
 
+      const sourceProfile = where === "current"
+        ? null
+        : profileForTab(globalThis.gBrowser?.selectedTab);
+      const sourceOptions =
+        sourceProfile && options?.userContextId === undefined
+          ? { ...options, userContextId: sourceProfile.userContextId }
+          : options;
       const gWorkspacesServices = Workspaces.getCtx();
       if (
         shouldBlockWorkspaceOpenLink(
-          options,
+          sourceOptions,
           where,
           defaultContainerPending(gWorkspacesServices?.canOpenWorkspaceTab()),
         )
@@ -143,10 +151,17 @@ export const overrides = [
           [key: string]: unknown;
         },
       ) {
+        const sourceProfile = where === "current"
+          ? null
+          : profileForTab(globalThis.gBrowser?.selectedTab);
+        const sourceParams =
+          sourceProfile && params?.userContextId === undefined
+            ? { ...params, userContextId: sourceProfile.userContextId }
+            : params;
         const gWorkspacesServices = Workspaces.getCtx();
         if (
           shouldBlockWorkspaceOpenLink(
-            params,
+            sourceParams,
             where,
             defaultContainerPending(gWorkspacesServices?.canOpenWorkspaceTab()),
           )
@@ -164,7 +179,7 @@ export const overrides = [
           originalUserContextId,
           shouldApplyWorkspaceContainer,
         } = resolveWorkspaceOpenLinkUserContext(
-          params,
+          sourceParams,
           where,
           workspaceUserContextId,
         );
@@ -248,8 +263,13 @@ export const overrides = [
         false,
       );
       const opensProvidedLocation = werePassedURL || searchClipboard;
+      const sourceProfile = profileForTab(globalThis.gBrowser?.selectedTab);
       let userContextId: number;
-      if (defaultContainerPending(gWorkspacesServices?.canOpenWorkspaceTab())) {
+      if (sourceProfile && sourceProfile.userContextId > 0) {
+        userContextId = sourceProfile.userContextId;
+      } else if (
+        defaultContainerPending(gWorkspacesServices?.canOpenWorkspaceTab())
+      ) {
         // The native macOS menu dispatches a trusted command outside the user-input scope.
         const userRequested = window.windowUtils.isHandlingUserInput ||
           (event?.isTrusted && event.type === "command");

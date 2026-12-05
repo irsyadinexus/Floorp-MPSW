@@ -23,6 +23,10 @@ import {
   WORKSPACE_TAB_MOVED_EVENT,
 } from "./utils/workspaces-static-names.ts";
 import { configStore, enabled } from "./data/config.ts";
+import {
+  isProfileUserContext,
+  userContextIdForTab,
+} from "../profiles/bridge.ts";
 import type { WorkspaceIcons } from "./utils/workspace-icons.ts";
 import type { WorkspacesDataManager } from "./workspacesDataManagerBase.tsx";
 import { isRight } from "fp-ts/Either";
@@ -197,6 +201,10 @@ export class WorkspacesTabManager {
     globalThis.removeEventListener("TabOpen", this.boundHandleTabOpen);
   }
 
+  private isProfileTab(tab: XULElement | null): boolean {
+    return isProfileUserContext(userContextIdForTab(tab));
+  }
+
   private handleTabClose = (event: TabEvent) => {
     const tab = event.target as XULElement;
     // Consume the transaction before any close logic can synchronously create
@@ -208,6 +216,10 @@ export class WorkspacesTabManager {
 
     // Skip workspace-empty logic when bulk-removing tabs (e.g. workspace deletion)
     if (this.suppressTabCloseHandling) return;
+
+    // Browsing-profile tabs are not owned by a workspace; let Firefox apply
+    // its normal last-tab behavior instead of workspace replacement logic.
+    if (this.isProfileTab(tab)) return;
 
     let workspaceId = this.getWorkspaceIdFromAttribute(tab);
 
@@ -373,6 +385,11 @@ export class WorkspacesTabManager {
         globalThis.gBrowser.tabs as XULElement[],
         (event as CustomEvent<unknown>).detail,
       );
+      if (this.isProfileTab(tab)) {
+        tab.removeAttribute(WORKSPACE_TAB_ATTRIBUTION_ID);
+        tab.removeAttribute(WORKSPACE_LAST_SHOW_ID);
+        return;
+      }
       const wsId = this.getWorkspaceIdFromAttribute(tab) ??
         this.dataManagerCtx.getSelectedWorkspaceID();
       if (!this.getWorkspaceIdFromAttribute(tab)) {
@@ -411,6 +428,11 @@ export class WorkspacesTabManager {
     >;
     for (const tab of tabs) {
       if (!tab) continue;
+      // Profile tabs are always visible, regardless of the selected workspace.
+      if (this.isProfileTab(tab)) {
+        globalThis.gBrowser.showTab(tab);
+        continue;
+      }
       // Set workspaceId if workspaceId is null
       const workspaceId = this.getWorkspaceIdFromAttribute(tab);
       if (!workspaceId) {
@@ -430,6 +452,7 @@ export class WorkspacesTabManager {
     for (const group of tabGroups) {
       const hasVisibleTabInGroup = (group.tabs as Array<XULElement>)
         .some((tab) =>
+          this.isProfileTab(tab) ||
           this.getWorkspaceIdFromAttribute(tab) === currentWorkspaceId
         );
       group.style.display = hasVisibleTabInGroup ? "" : "none";
@@ -444,10 +467,9 @@ export class WorkspacesTabManager {
       const hasVisibleTabInWrapper = children.some(
         (child) => {
           if (child.tagName !== "tab") return false;
-          return (
+          return this.isProfileTab(child as XULElement) ||
             this.getWorkspaceIdFromAttribute(child as XULElement) ===
-              currentWorkspaceId
-          );
+              currentWorkspaceId;
         },
       );
       (wrapper as HTMLElement).style.display = hasVisibleTabInWrapper
@@ -863,6 +885,7 @@ export class WorkspacesTabManager {
       >
     ) {
       if (!tab) continue;
+      if (this.isProfileTab(tab)) continue;
       if (!tab.hasAttribute(WORKSPACE_TAB_ATTRIBUTION_ID)) {
         return tab;
       }
@@ -875,6 +898,7 @@ export class WorkspacesTabManager {
    * @param workspaceId The workspace id.
    */
   moveTabToWorkspace(workspaceId: TWorkspaceID, tab: XULElement) {
+    if (this.isProfileTab(tab)) return;
     const oldWorkspaceId = this.getWorkspaceIdFromAttribute(tab);
     this.setWorkspaceIdToAttribute(tab, workspaceId);
     if (oldWorkspaceId && oldWorkspaceId !== workspaceId) {
