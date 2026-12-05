@@ -31,6 +31,7 @@ export default class Profiles extends NoraComponentBase {
   private style: HTMLStyleElement | null = null;
   private observer: nsIObserver | null = null;
   private startupObserver: nsIObserver | null = null;
+  private tabObserver: MutationObserver | null = null;
   private started = false;
 
   init(): void {
@@ -81,6 +82,17 @@ export default class Profiles extends NoraComponentBase {
       this.onTabSelect,
     );
 
+    this.tabObserver = new MutationObserver(() => {
+      this.decorateAllTabs();
+    });
+    const tabContainer = globalThis.gBrowser.tabContainer;
+    this.tabObserver.observe(tabContainer, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["usercontextid", "selected"],
+    });
+
     this.observer = {
       observe: () => {
         this.decorateAllTabs();
@@ -118,6 +130,8 @@ export default class Profiles extends NoraComponentBase {
       }
       this.startupObserver = null;
     }
+    this.tabObserver?.disconnect();
+    this.tabObserver = null;
     document.getElementById("floorp-profiles-button")?.remove();
     this.style?.remove();
     this.style = null;
