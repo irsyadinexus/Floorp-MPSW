@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import * as path from "@std/path";
 import * as Initializer from "./src/initializer.ts";
 import * as Patcher from "./src/patcher.ts";
 import * as CustomAppIcons from "./src/custom_app_icons.ts";
@@ -11,7 +12,16 @@ import * as DevServer from "./src/dev_server.ts";
 import * as Injector from "./src/injector.ts";
 import * as BrowserLauncher from "./src/browser_launcher.ts";
 import * as DevEnvManager from "./src/dev_env_manager.ts";
-import { DEV_SERVER } from "./src/defines.ts";
+import {
+  BIN_ROOT_DIR,
+  BRANDING,
+  DEV_SERVER,
+  PATHS,
+  PLATFORM,
+  PROJECT_ROOT,
+} from "./src/defines.ts";
+import { unpackMacRuntime } from "./src/runtime_omni.ts";
+import { macAppPath, packageMacApp } from "./src/packager.ts";
 import {
   describeLaunchPorts,
   parsePortOffsetSpec,
@@ -77,6 +87,20 @@ function isDevServerReady(chunk: string): boolean {
   return s === DEV_SERVER.ready_string || s.includes("nora-");
 }
 
+/**
+ * Install the selected Runtime and make its bundle usable by the Patcher.
+ * Packaged macOS Runtimes keep the browser UI in `omni.ja`; unpacking is
+ * idempotent and a no-op once the archives are gone.
+ */
+async function bootstrapRuntime(
+  distribution: "release" | "debug",
+): Promise<void> {
+  await Initializer.run({ distribution });
+  if (PLATFORM === "darwin") {
+    await unpackMacRuntime(BIN_ROOT_DIR);
+  }
+}
+
 async function runDev(portOffset = 0): Promise<void> {
   logger.info("Starting development environment...");
   if (portOffset !== 0) {
@@ -85,14 +109,15 @@ async function runDev(portOffset = 0): Promise<void> {
     );
   }
 
-  // Initial setup
-  // Prefer the Debug FTP channel. Allow the locked Release runtime when the
-  // latest Debug runtime is incompatible with this checkout's patches.
-  await Initializer.run({
-    distribution: Deno.env.get("FLOORP_DEV_RUNTIME_DISTRIBUTION") === "release"
-      ? "release"
-      : "debug",
-  });
+  // Initial setup. The locked Release Runtime matches this checkout's patch
+  // set; the published Debug artifact is older and rejects every patch.
+  // Set FLOORP_DEV_RUNTIME_DISTRIBUTION=debug to opt into the Debug channel.
+  const distribution =
+    Deno.env.get("FLOORP_DEV_RUNTIME_DISTRIBUTION") === "debug"
+      ? "debug"
+      : "release";
+  logger.info(`Using ${distribution} Runtime.`);
+  await bootstrapRuntime(distribution);
   CustomAppIcons.run();
   // A packaged Debug Runtime has no moz-src; `fdh task prepare` records
   // FLOORP_SKIP_PATCHER=1 so the local loop can start without aborting.
@@ -168,7 +193,7 @@ async function runStage(
   }
 
   // Initial setup
-  await Initializer.run();
+  await bootstrapRuntime("release");
   CustomAppIcons.run();
   // A packaged Debug Runtime has no moz-src; `fdh task prepare` records
   // FLOORP_SKIP_PATCHER=1 so the local loop can start without aborting.
@@ -234,7 +259,7 @@ async function runTest(
   logger.info("Starting test environment...");
 
   // Initial setup
-  await Initializer.run();
+  await bootstrapRuntime("release");
   CustomAppIcons.run();
   // A packaged Debug Runtime has no moz-src; `fdh task prepare` records
   // FLOORP_SKIP_PATCHER=1 so the local loop can start without aborting.
@@ -315,6 +340,33 @@ function runPatch(action = "apply"): void {
   Patcher.run(action);
 }
 
+async function runPackage(outputPath?: string): Promise<void> {
+  if (PLATFORM !== "darwin") {
+    throw new Error("feles-build package currently supports macOS only.");
+  }
+  logger.info("Packaging distributable macOS app...");
+  await bootstrapRuntime("release");
+  CustomAppIcons.run();
+  Patcher.run("apply");
+
+  const buildid2 = Update.generateUuidV7();
+  await Builder.run("production", buildid2);
+
+  const output = outputPath ??
+    path.join(
+      PROJECT_ROOT,
+      "_dist",
+      "package",
+      `${BRANDING.display_name}.app`,
+    );
+  const result = await packageMacApp({
+    appPath: macAppPath(BIN_ROOT_DIR),
+    outputPath: output,
+    buildid2Path: PATHS.buildid2,
+  });
+  logger.success(`Distributable app: ${result.appPath}`);
+}
+
 function printHelp(): void {
   console.log("Usage: deno task feles-build <command> [options]\n");
   console.log("Commands:");
@@ -326,6 +378,9 @@ function printHelp(): void {
     "  stage      Build production assets and run browser in dev mode",
   );
   console.log("  build      Run the production build workflow (--phase)");
+  console.log(
+    "  package    Build and package a distributable macOS .app (_dist/package)",
+  );
   console.log("  misc       Misc commands (e.g. 'misc patch')");
   console.log("");
   console.log(
@@ -393,6 +448,18 @@ async function main(): Promise<void> {
       const idx = argv.indexOf("--phase");
       const phase = idx >= 0 ? argv[idx + 1] : undefined;
       await runBuild(phase);
+      break;
+    }
+    case "package": {
+      if (argv.includes("--help") || argv.includes("-h")) {
+        console.log(
+          "Usage: feles-build package [--out <path/to/Floorp.app>]",
+        );
+        return;
+      }
+      const idx = argv.indexOf("--out");
+      const out = idx >= 0 ? argv[idx + 1] : undefined;
+      await runPackage(out);
       break;
     }
     case "misc": {

@@ -192,6 +192,7 @@ To build and run Floorp, follow the [Building section of the documentation](http
 - `deno task feles-build stage` (build production assets, run browser in dev mode)
 - `deno task feles-build build --phase before-mach` (production assets step)
 - `deno task feles-build build --phase after-mach` (post-build injection step)
+- `deno task feles-build package` (build a self-contained macOS `.app` in `_dist/package`)
 
 ### 🐛 Reporting Bugs
 

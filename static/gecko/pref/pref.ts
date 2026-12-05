@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import * as path from "@std/path";
-import { runCommandChecked, Logger, exists } from "../../../tools/src/utils.ts";
+import { exists, Logger, runCommandChecked } from "../../../tools/src/utils.ts";
 import { BIN_DIR } from "../../../tools/src/defines.ts";
 
 const logger = new Logger("pref");
@@ -19,10 +19,6 @@ function ensureScriptPermissions(): void {
   }
 }
 
-function binDir(): string {
-  return BIN_DIR;
-}
-
 ensureScriptPermissions();
 
 export function prefNeeded(): boolean {
@@ -35,14 +31,14 @@ export function prefNeeded(): boolean {
   return true;
 }
 
-export function applyPrefs(): void {
+export function applyPrefs(runtimeDir = BIN_DIR): void {
   if (!prefNeeded()) {
     logger.info("No preference override needed to apply.");
     return;
   }
 
   const firefoxJsPath = path.join(
-    binDir(),
+    runtimeDir,
     "browser",
     "defaults",
     "preferences",

@@ -18,6 +18,8 @@ export interface XhtmlInjectionOptions {
   allowBrowserHttpLoader?: boolean;
   /** Dev test launch port offset (FDH Gate 2 task 2-B). */
   portOffset?: number;
+  /** Explicit Resources directory (packaging); defaults to the dev BIN_DIR. */
+  binDir?: string;
 }
 
 export function buildXhtmlInjectionArgs(
@@ -41,7 +43,7 @@ export async function injectXhtmlFromTs(
 ): Promise<void> {
   const scriptPath = path.join(PROJECT_ROOT, "tools", "scripts", "xhtml.ts");
   const isCI = options.isCI ?? false;
-  let binPath = !isCI ? BIN_DIR : PROD_BIN_DIR;
+  let binPath = options.binDir ?? (!isCI ? BIN_DIR : PROD_BIN_DIR);
 
   // In CI, the default PROJECT_ROOT is incorrect because scripts run from a subdir.
   // We must manually construct the correct path to the build artifacts.
