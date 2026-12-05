@@ -28,7 +28,6 @@ const WHATSAPP_URL = "https://web.whatsapp.com/";
 
 @noraComponent(import.meta.hot)
 export default class Profiles extends NoraComponentBase {
-  private style: HTMLStyleElement | null = null;
   private observer: nsIObserver | null = null;
   private startupObserver: nsIObserver | null = null;
   private tabObserver: MutationObserver | null = null;
@@ -70,7 +69,6 @@ export default class Profiles extends NoraComponentBase {
     this.started = true;
 
     this.ensureToolbarButton();
-    this.ensureStyle();
     this.decorateAllTabs();
 
     globalThis.gBrowser?.tabContainer?.addEventListener(
@@ -133,21 +131,7 @@ export default class Profiles extends NoraComponentBase {
     this.tabObserver?.disconnect();
     this.tabObserver = null;
     document.getElementById("floorp-profiles-button")?.remove();
-    this.style?.remove();
-    this.style = null;
   };
-
-  private ensureStyle(): void {
-    if (this.style) return;
-    this.style = document.createElement("style");
-    this.style.id = "floorp-profiles-style";
-    this.style.textContent = `
-      tab[floorp-profile-id] > .tab-stack > .tab-content {
-        box-shadow: inset 0 2px 0 0 var(--identity-icon-color, transparent);
-      }
-    `;
-    document.documentElement.appendChild(this.style);
-  }
 
   private ensureToolbarButton(): void {
     document.getElementById("floorp-profiles-button")?.remove();
